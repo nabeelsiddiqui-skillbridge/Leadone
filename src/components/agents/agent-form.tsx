@@ -61,7 +61,7 @@ const formSchema = z
     language: z.string().trim().min(1, "Language is required").max(20),
     accent: z.string().trim().max(100),
     voice: z.string().trim().min(1, "Voice is required"),
-    voice_provider: z.enum(["openai", "elevenlabs"]),
+    voice_provider: z.enum(["openai", "elevenlabs", "vapi"]),
     elevenlabs_voice_id: z.string().trim(),
     opening_greeting: z.string().trim().max(2000),
     system_prompt: z.string().trim().max(8000),
@@ -412,11 +412,12 @@ export function AgentForm({ mode, agentId, defaultValues, knowledgeBases }: Agen
                         <SelectContent>
                           <SelectItem value="openai">OpenAI Realtime</SelectItem>
                           <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
+                          <SelectItem value="vapi">Vapi</SelectItem>
                         </SelectContent>
                       </Select>
                       <FormDescription>
-                        ElevenLabs powers both the voice and the conversation itself for this agent&apos;s calls - a
-                        separate engine from OpenAI Realtime, not just a different voice.
+                        ElevenLabs and Vapi each power both the voice and the conversation itself for this
+                        agent&apos;s calls - a separate engine from OpenAI Realtime, not just a different voice.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -436,6 +437,14 @@ export function AgentForm({ mode, agentId, defaultValues, knowledgeBases }: Agen
                       </FormItem>
                     )}
                   />
+                ) : voiceProvider === "vapi" ? (
+                  <FormItem className="sm:col-span-2">
+                    <FormLabel>Voice</FormLabel>
+                    <p className="text-sm text-muted-foreground">
+                      Vapi-powered agents currently use a fixed model and voice (GPT-4o mini + an OpenAI voice),
+                      billed through your connected Vapi account. Per-agent model/voice choice is coming later.
+                    </p>
+                  </FormItem>
                 ) : (
                   <FormField
                     control={form.control}

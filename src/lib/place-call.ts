@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database } from "@/lib/supabase/database.types";
 import { getTwilioClientForWorkspace } from "@/lib/twilio";
+import { createVapiOutboundCall } from "@/lib/vapi";
 
 export interface PlaceCallInput {
   workspaceId: string;
@@ -13,7 +14,7 @@ export interface PlaceCallInput {
 }
 
 export type PlaceCallResult =
-  | { ok: true; callId: string; twilioCallSid: string }
+  | { ok: true; callId: string; twilioCallSid?: string; vapiCallId?: string }
   | {
       ok: false;
       status: number;
@@ -46,7 +47,7 @@ export async function placeCall(
 
   const { data: agent } = await supabase
     .from("agents")
-    .select("id, status")
+    .select("id, status, voice_provider, vapi_assistant_id")
     .eq("id", agentId)
     .eq("workspace_id", workspaceId)
     .maybeSingle();
@@ -85,7 +86,7 @@ export async function placeCall(
 
   let phoneNumberQuery = supabase
     .from("phone_numbers")
-    .select("id, phone_number, status")
+    .select("id, phone_number, status, vapi_phone_number_id")
     .eq("workspace_id", workspaceId);
   phoneNumberQuery = phoneNumberId
     ? phoneNumberQuery.eq("id", phoneNumberId)
@@ -96,9 +97,13 @@ export async function placeCall(
     return { ok: false, status: 422, error: "No active phone number available to call from." };
   }
 
-  const twilio = await getTwilioClientForWorkspace(workspaceId);
-  if (!twilio) {
-    return { ok: false, status: 422, error: "Twilio isn't configured for this workspace yet." };
+  if (agent.voice_provider === "vapi") {
+    if (!agent.vapi_assistant_id) {
+      return { ok: false, status: 422, error: "This agent's Vapi assistant hasn't been set up yet." };
+    }
+    if (!phoneNumber.vapi_phone_number_id) {
+      return { ok: false, status: 422, error: "This phone number isn't connected to Vapi. Assign it to a Vapi agent first." };
+    }
   }
 
   const { data: call, error: insertError } = await supabase
@@ -117,6 +122,29 @@ export async function placeCall(
 
   if (insertError || !call) {
     return { ok: false, status: 500, error: insertError?.message ?? "Failed to create call record." };
+  }
+
+  if (agent.voice_provider === "vapi") {
+    const result = await createVapiOutboundCall({
+      assistantId: agent.vapi_assistant_id!,
+      vapiPhoneNumberId: phoneNumber.vapi_phone_number_id!,
+      toNumber: contact.phone,
+      callId: call.id,
+    });
+
+    if ("error" in result) {
+      await supabase.from("calls").update({ status: "failed", error_message: result.error }).eq("id", call.id);
+      return { ok: false, status: 502, error: `Vapi call failed: ${result.error}` };
+    }
+
+    await supabase.from("calls").update({ vapi_call_id: result.vapiCallId, status: "initiated" }).eq("id", call.id);
+    return { ok: true, callId: call.id, vapiCallId: result.vapiCallId };
+  }
+
+  const twilio = await getTwilioClientForWorkspace(workspaceId);
+  if (!twilio) {
+    await supabase.from("calls").update({ status: "failed", error_message: "Twilio isn't configured." }).eq("id", call.id);
+    return { ok: false, status: 422, error: "Twilio isn't configured for this workspace yet." };
   }
 
   const baseUrl = process.env.TWILIO_WEBHOOK_BASE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "";

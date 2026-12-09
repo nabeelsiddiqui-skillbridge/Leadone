@@ -7,6 +7,7 @@ import { requireSuperAdmin } from "@/lib/auth";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { encryptSecret, maskSecret } from "@/lib/crypto";
 import { resolveCredential, type CredentialProvider } from "@/lib/credentials";
+import { testVapiConnection } from "@/lib/vapi";
 import type { Json } from "@/lib/supabase/database.types";
 
 export interface AdminActionResult {
@@ -139,6 +140,10 @@ export async function testElevenLabsConnectionAction(): Promise<AdminActionResul
   } catch (err) {
     return { error: `Could not reach ElevenLabs: ${(err as Error).message}` };
   }
+}
+
+export async function testVapiConnectionAction(): Promise<AdminActionResult> {
+  return testVapiConnection();
 }
 
 export async function testTwilioConnectionAction(): Promise<AdminActionResult> {

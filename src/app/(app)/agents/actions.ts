@@ -7,6 +7,7 @@ import { requireCurrentWorkspace } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getAgentTemplate, interpolateTemplate } from "@/lib/agent-templates";
 import { syncElevenLabsAgent } from "@/lib/elevenlabs";
+import { syncVapiAssistant } from "@/lib/vapi";
 import { createKnowledgeBaseAction, createUrlDocumentAction } from "@/app/(app)/knowledge-base/actions";
 import type { AgentStatus, Database } from "@/lib/supabase/database.types";
 
@@ -43,7 +44,7 @@ export interface AgentFormValues {
   silence_timeout_seconds: number;
   end_call_rules: string | null;
   call_direction: "outbound" | "inbound" | "both";
-  voice_provider: "openai" | "elevenlabs";
+  voice_provider: "openai" | "elevenlabs" | "vapi";
   elevenlabs_voice_id: string | null;
 }
 
@@ -88,14 +89,24 @@ async function syncElevenLabsIfNeeded(
   supabase: Awaited<ReturnType<typeof createClient>>,
   agent: AgentRow
 ): Promise<AgentActionResult> {
-  if (agent.voice_provider !== "elevenlabs") return {};
-
-  const result = await syncElevenLabsAgent(agent);
-  if ("error" in result) return { error: result.error };
-
-  if (result.agentId !== agent.elevenlabs_agent_id) {
-    await supabase.from("agents").update({ elevenlabs_agent_id: result.agentId }).eq("id", agent.id);
+  if (agent.voice_provider === "elevenlabs") {
+    const result = await syncElevenLabsAgent(agent);
+    if ("error" in result) return { error: result.error };
+    if (result.agentId !== agent.elevenlabs_agent_id) {
+      await supabase.from("agents").update({ elevenlabs_agent_id: result.agentId }).eq("id", agent.id);
+    }
+    return {};
   }
+
+  if (agent.voice_provider === "vapi") {
+    const result = await syncVapiAssistant(agent);
+    if ("error" in result) return { error: result.error };
+    if (result.assistantId !== agent.vapi_assistant_id) {
+      await supabase.from("agents").update({ vapi_assistant_id: result.assistantId }).eq("id", agent.id);
+    }
+    return {};
+  }
+
   return {};
 }
 

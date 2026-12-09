@@ -9,6 +9,7 @@ import {
   purchaseNumberForWorkspace,
   type AvailableNumber,
 } from "@/lib/twilio";
+import { importTwilioNumberToVapi, updateVapiPhoneNumberAssistant, deleteVapiPhoneNumber } from "@/lib/vapi";
 
 export interface ActionState {
   error?: string;
@@ -231,22 +232,52 @@ export async function setInboundAgentAction(id: string, agentId: string | null):
   const { workspace } = await requireCurrentWorkspace();
   const supabase = await createClient();
 
+  const { data: phoneNumber } = await supabase
+    .from("phone_numbers")
+    .select("id, phone_number, vapi_phone_number_id")
+    .eq("workspace_id", workspace.id)
+    .eq("id", id)
+    .maybeSingle();
+  if (!phoneNumber) return { error: "Phone number not found." };
+
+  let agent: { id: string; call_direction: string; voice_provider: string; vapi_assistant_id: string | null } | null = null;
   if (agentId) {
-    const { data: agent } = await supabase
+    const { data } = await supabase
       .from("agents")
-      .select("id, call_direction")
+      .select("id, call_direction, voice_provider, vapi_assistant_id")
       .eq("id", agentId)
       .eq("workspace_id", workspace.id)
       .maybeSingle();
-    if (!agent) return { error: "Agent not found." };
-    if (agent.call_direction === "outbound") {
+    if (!data) return { error: "Agent not found." };
+    if (data.call_direction === "outbound") {
       return { error: "This agent is outbound-only. Set its call direction to Inbound or Both first." };
     }
+    agent = data;
+  }
+
+  let vapiPhoneNumberId = phoneNumber.vapi_phone_number_id;
+
+  if (agent?.voice_provider === "vapi") {
+    if (!agent.vapi_assistant_id) {
+      return { error: "This agent's Vapi assistant hasn't been set up yet. Save the agent again first." };
+    }
+    if (vapiPhoneNumberId) {
+      const result = await updateVapiPhoneNumberAssistant(vapiPhoneNumberId, agent.vapi_assistant_id);
+      if (result.error) return { error: result.error };
+    } else {
+      const result = await importTwilioNumberToVapi(workspace.id, phoneNumber.phone_number, agent.vapi_assistant_id);
+      if ("error" in result) return { error: result.error };
+      vapiPhoneNumberId = result.vapiPhoneNumberId;
+    }
+  } else if (vapiPhoneNumberId) {
+    const result = await deleteVapiPhoneNumber(vapiPhoneNumberId);
+    if (result.error) return { error: result.error };
+    vapiPhoneNumberId = null;
   }
 
   await supabase
     .from("phone_numbers")
-    .update({ agent_id: agentId })
+    .update({ agent_id: agentId, vapi_phone_number_id: vapiPhoneNumberId })
     .eq("workspace_id", workspace.id)
     .eq("id", id);
 

@@ -104,6 +104,7 @@ export interface Database {
           status: "active" | "inactive" | "error";
           is_default: boolean;
           agent_id: string | null;
+          vapi_phone_number_id: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -205,9 +206,10 @@ export interface Database {
           end_call_rules: string | null;
           call_direction: CallDirection;
           status: AgentStatus;
-          voice_provider: "openai" | "elevenlabs";
+          voice_provider: "openai" | "elevenlabs" | "vapi";
           elevenlabs_agent_id: string | null;
           elevenlabs_voice_id: string | null;
+          vapi_assistant_id: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -498,6 +500,7 @@ export interface Database {
           created_at: string;
           channel: "phone" | "web_widget";
           elevenlabs_conversation_id: string | null;
+          vapi_call_id: string | null;
         };
         Insert: Partial<Database["public"]["Tables"]["calls"]["Row"]> & { workspace_id: string };
         Update: Partial<Database["public"]["Tables"]["calls"]["Row"]>;
@@ -623,7 +626,7 @@ export interface Database {
           id: string;
           scope: "platform" | "workspace";
           workspace_id: string | null;
-          provider: "openai" | "twilio" | "google" | "smtp" | "webhook" | "anthropic" | "google_places" | "hunter_io" | "job_postings" | "news_funding" | "elevenlabs" | "shopify";
+          provider: "openai" | "twilio" | "google" | "smtp" | "webhook" | "anthropic" | "google_places" | "hunter_io" | "job_postings" | "news_funding" | "elevenlabs" | "shopify" | "vapi";
           key_name: string;
           ciphertext: string;
           iv: string;
@@ -634,7 +637,7 @@ export interface Database {
         };
         Insert: Partial<Database["public"]["Tables"]["integration_credentials"]["Row"]> & {
           scope: "platform" | "workspace";
-          provider: "openai" | "twilio" | "google" | "smtp" | "webhook" | "anthropic" | "google_places" | "hunter_io" | "job_postings" | "news_funding" | "elevenlabs" | "shopify";
+          provider: "openai" | "twilio" | "google" | "smtp" | "webhook" | "anthropic" | "google_places" | "hunter_io" | "job_postings" | "news_funding" | "elevenlabs" | "shopify" | "vapi";
           key_name: string;
           ciphertext: string;
           iv: string;

@@ -15,7 +15,11 @@ export type CredentialProvider =
   // Workspace e-commerce connector: order lookups during live calls (see
   // services/realtime-voice/src/tools/orders.ts) and the quick-setup flow's
   // "connect your store" step.
-  | "shopify";
+  | "shopify"
+  // Third voice/conversation engine option, platform-scoped like OpenAI and
+  // ElevenLabs - one platform-level account the whole app dials through,
+  // not a per-workspace bring-your-own key. See src/lib/vapi.ts.
+  | "vapi";
 
 /** process.env fallback used to bootstrap the platform before an admin sets a DB-stored key. */
 const ENV_FALLBACKS: Partial<Record<`${CredentialProvider}:${string}`, string>> = {
@@ -27,6 +31,8 @@ const ENV_FALLBACKS: Partial<Record<`${CredentialProvider}:${string}`, string>> 
   "anthropic:api_key": process.env.ANTHROPIC_API_KEY,
   "elevenlabs:api_key": process.env.ELEVENLABS_API_KEY,
   "elevenlabs:webhook_secret": process.env.ELEVENLABS_WEBHOOK_SECRET,
+  "vapi:api_key": process.env.VAPI_API_KEY,
+  "vapi:webhook_secret": process.env.VAPI_WEBHOOK_SECRET,
 };
 
 /**

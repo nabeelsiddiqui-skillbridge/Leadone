@@ -17,6 +17,7 @@ import {
   testTwilioConnectionAction,
   testAnthropicConnectionAction,
   testElevenLabsConnectionAction,
+  testVapiConnectionAction,
 } from "@/app/super-admin/settings/actions";
 import type { Json } from "@/lib/supabase/database.types";
 
@@ -158,6 +159,28 @@ export default async function SuperAdminSettingsApisPage() {
                 <code className="text-xs">{(process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "")}/api/webhooks/elevenlabs/post-call</code>
                 . Paste the shared secret it gives you above so call transcripts/summaries sync back here.
               </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Vapi</CardTitle>
+              <CardDescription>
+                A third voice/conversation engine, billed through this one key (no separate OpenAI/Gemini
+                subscription needed) - set a key here, then pick &quot;Vapi&quot; as the voice provider when creating
+                or editing an agent. Defaults to GPT-4o mini; model/voice can be made configurable per-agent later.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <CredentialForm
+                provider="vapi"
+                keyName="api_key"
+                label="Private API Key"
+                placeholder="..."
+                currentLast4={credMap.get("vapi:api_key") ?? null}
+                envFallbackConfigured={Boolean(process.env.VAPI_API_KEY)}
+              />
+              <TestConnectionButton label="Validate Vapi connection" action={testVapiConnectionAction} />
             </CardContent>
           </Card>
 
