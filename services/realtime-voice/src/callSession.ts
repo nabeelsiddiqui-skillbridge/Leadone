@@ -386,12 +386,37 @@ export class CallSession {
   }
 
   private logEvent(eventType: string, payload: Record<string, unknown>) {
-    void db.from("call_events").insert({
-      call_id: this.state.callId,
-      workspace_id: this.state.workspaceId,
-      event_type: eventType,
-      payload,
-    });
+    // TEMPORARY: audit found that call_events has NEVER recorded a single
+    // row from this method, for any call, since this service was first
+    // built - not just the recent diagnostic event types, but the original
+    // openai_close/openai_error/openai_usage ones too, which fire
+    // unconditionally on every call. A structurally identical fire-and-
+    // forget insert elsewhere in this file (flushTurnLatency's call_turns
+    // insert) works fine, and manually inserting the exact same row shape
+    // via SQL also works, which rules out the table/RLS/client itself -
+    // something about this specific call site silently fails or never
+    // fires. Logging the outcome directly is the only way to see which,
+    // since the previous fire-and-forget version swallowed everything.
+    // Remove once the root cause is confirmed and fixed.
+    db.from("call_events")
+      .insert({
+        call_id: this.state.callId,
+        workspace_id: this.state.workspaceId,
+        event_type: eventType,
+        payload,
+      })
+      .then(
+        ({ error }) => {
+          if (error) {
+            console.error(`[call ${this.state.callId}] call_events insert FAILED for ${eventType}:`, error.message, error.details, error.hint);
+          } else {
+            console.log(`[call ${this.state.callId}] call_events insert OK for ${eventType}`);
+          }
+        },
+        (err) => {
+          console.error(`[call ${this.state.callId}] call_events insert THREW for ${eventType}:`, err instanceof Error ? err.message : err);
+        }
+      );
   }
 
   /**
