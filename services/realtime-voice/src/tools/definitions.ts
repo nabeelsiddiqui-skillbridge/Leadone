@@ -178,6 +178,19 @@ export const TOOL_DEFINITIONS = [
       required: ["query"],
     },
   },
+  {
+    type: "function",
+    name: "check_order_status",
+    description:
+      "Look up a real order's status, payment, fulfillment, and tracking info from the business's connected store. Call this whenever the caller asks about an order, shipping, or a delivery - never guess at order status.",
+    parameters: {
+      type: "object",
+      properties: {
+        order_number: { type: "string", description: "The order number the caller gives you, with or without a leading #." },
+        email: { type: "string", description: "The email address the order was placed under, if no order number is given." },
+      },
+    },
+  },
 ] as const;
 
 export type ToolName = (typeof TOOL_DEFINITIONS)[number]["name"];

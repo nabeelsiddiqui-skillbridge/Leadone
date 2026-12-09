@@ -95,6 +95,7 @@ export function buildSystemInstructions(agent: AgentRecord, contact: ContactReco
       : null,
     agent.end_call_rules ? `When to end the call:\n${agent.end_call_rules}` : null,
     "Use the search_knowledge_base tool when the caller asks something factual about the business (pricing, services, policies) that you're not certain about from these instructions alone.",
+    "Use the check_order_status tool whenever the caller asks about an order, a shipment, or a delivery - its result will tell you if no store is connected, in which case offer to have someone follow up instead of guessing.",
     BASE_CONVERSATION_RULES,
     RESPONSE_LENGTH_RULES[agent.response_length],
     creativityRule(agent.creativity),

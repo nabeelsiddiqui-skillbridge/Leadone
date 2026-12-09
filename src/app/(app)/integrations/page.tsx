@@ -12,6 +12,7 @@ import { TwilioCredentialForm } from "@/components/integrations/twilio-credentia
 import { OpenAiCredentialForm } from "@/components/integrations/openai-credential-form";
 import { GoogleCalendarCard } from "@/components/integrations/google-calendar-card";
 import { WebhookManager } from "@/components/integrations/webhook-manager";
+import { ShopifyCredentialForm } from "@/components/integrations/shopify-credential-form";
 
 export const metadata: Metadata = { title: "Integrations" };
 
@@ -38,9 +39,11 @@ export default async function IntegrationsPage({
     { data: twilioOverrideRows },
     { data: openaiOverrideRows },
     { data: webhooks },
+    { data: shopifyRows },
     twilioAccountSid,
     twilioAuthToken,
     openaiApiKey,
+    shopifyShopDomain,
   ] = await Promise.all([
     supabase
       .from("calendar_connections")
@@ -65,13 +68,21 @@ export default async function IntegrationsPage({
       .select("id, url, events, status, created_at")
       .eq("workspace_id", workspace.id)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("integration_credentials")
+      .select("key_name, last4")
+      .eq("scope", "workspace")
+      .eq("workspace_id", workspace.id)
+      .eq("provider", "shopify"),
     resolveCredential(workspace.id, "twilio", "account_sid"),
     resolveCredential(workspace.id, "twilio", "auth_token"),
     resolveCredential(workspace.id, "openai", "api_key"),
+    resolveCredential(workspace.id, "shopify", "shop_domain"),
   ]);
 
   const twilioConnected = Boolean(twilioAccountSid && twilioAuthToken);
   const openaiConnected = Boolean(openaiApiKey);
+  const shopifyAccessTokenLast4 = shopifyRows?.find((r) => r.key_name === "access_token")?.last4 ?? null;
 
   const twilioOverride = {
     accountSidLast4: twilioOverrideRows?.find((r) => r.key_name === "account_sid")?.last4 ?? null,
@@ -131,6 +142,25 @@ export default async function IntegrationsPage({
               isAdmin={isAdmin}
               apiKeyLast4={openaiOverride.apiKeyLast4}
               hasOverride={Boolean(openaiOverride.apiKeyLast4)}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle>Shopify</CardTitle>
+              <ConnectionBadge connected={Boolean(shopifyShopDomain)} />
+            </div>
+            <CardDescription>
+              Lets agents look up real order status, fulfillment and tracking during live calls.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ShopifyCredentialForm
+              isAdmin={isAdmin}
+              connectedDomain={shopifyShopDomain}
+              accessTokenLast4={shopifyAccessTokenLast4}
             />
           </CardContent>
         </Card>

@@ -11,7 +11,11 @@ export type CredentialProvider =
   | "anthropic" | "google_places" | "hunter_io" | "job_postings" | "news_funding"
   // Alternate voice/conversation engine for agents - see
   // services/realtime-voice/src/elevenLabsConversation.ts.
-  | "elevenlabs";
+  | "elevenlabs"
+  // Workspace e-commerce connector: order lookups during live calls (see
+  // services/realtime-voice/src/tools/orders.ts) and the quick-setup flow's
+  // "connect your store" step.
+  | "shopify";
 
 /** process.env fallback used to bootstrap the platform before an admin sets a DB-stored key. */
 const ENV_FALLBACKS: Partial<Record<`${CredentialProvider}:${string}`, string>> = {

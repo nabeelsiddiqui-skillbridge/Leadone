@@ -7,6 +7,7 @@ import { requireCurrentWorkspace } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getAgentTemplate, interpolateTemplate } from "@/lib/agent-templates";
 import { syncElevenLabsAgent } from "@/lib/elevenlabs";
+import { createKnowledgeBaseAction, createUrlDocumentAction } from "@/app/(app)/knowledge-base/actions";
 import type { AgentStatus, Database } from "@/lib/supabase/database.types";
 
 type AgentRow = Database["public"]["Tables"]["agents"]["Row"];
@@ -283,6 +284,10 @@ export interface ActivateTemplateInput {
   extraContext: string;
 }
 
+export interface ActivateTemplateResult extends AgentActionResult {
+  agentId?: string;
+}
+
 /**
  * The "pre-built agent" fast path: turns a template + a couple of answers
  * about the business into a fully-configured, ready-to-use agent (status
@@ -290,9 +295,13 @@ export interface ActivateTemplateInput {
  * calling list (campaign) so it can actually start dialing once leads are
  * added. The campaign is real and uses the same infrastructure as the
  * classic wizard at /campaigns/new - it's just not surfaced as its own nav
- * section anymore. Reachable afterward from the agent's own detail page.
+ * section anymore.
+ *
+ * Does NOT redirect - it's the first step of the quick-setup wizard (see
+ * QuickSetupDialog), which continues on to connect data and assign a phone
+ * number in the same dialog before sending the user to the agent's page.
  */
-export async function activateAgentTemplateAction(input: ActivateTemplateInput): Promise<AgentActionResult> {
+export async function activateAgentTemplateAction(input: ActivateTemplateInput): Promise<ActivateTemplateResult> {
   const template = getAgentTemplate(input.templateSlug);
   if (!template) return { error: "Unknown agent template." };
 
@@ -388,7 +397,64 @@ export async function activateAgentTemplateAction(input: ActivateTemplateInput):
   }
 
   revalidatePath("/agents");
-  redirect(`/agents/${agent.id}?activated=1`);
+  return { agentId: agent.id };
+}
+
+/**
+ * Quick-setup's "connect your data" step: creates a knowledge base for the
+ * agent (if it doesn't have one yet) and ingests each URL into it, reusing
+ * the same create+ingest actions the standalone knowledge-base UI uses -
+ * see src/app/(app)/knowledge-base/actions.ts.
+ */
+export async function quickSetupConnectWebsiteAction(
+  agentId: string,
+  rawUrls: string[]
+): Promise<{ error?: string; message?: string; addedCount?: number }> {
+  const { workspace } = await requireCurrentWorkspace();
+  const supabase = await createClient();
+
+  const { data: agent } = await supabase
+    .from("agents")
+    .select("id, name")
+    .eq("id", agentId)
+    .eq("workspace_id", workspace.id)
+    .maybeSingle();
+  if (!agent) return { error: "Agent not found." };
+
+  const urls = Array.from(new Set(rawUrls.map((u) => u.trim()).filter(Boolean))).slice(0, 5);
+  if (urls.length === 0) return { error: "Add at least one page URL." };
+
+  const kbFormData = new FormData();
+  kbFormData.set("agent_id", agentId);
+  kbFormData.set("name", `${agent.name} Knowledge Base`);
+  kbFormData.set("description", "Added during quick setup.");
+  const kbResult = await createKnowledgeBaseAction({}, kbFormData);
+  if (kbResult.error || !kbResult.message) {
+    return { error: kbResult.error ?? "Failed to create a knowledge base." };
+  }
+  const knowledgeBaseId = kbResult.message;
+
+  const errors: string[] = [];
+  let addedCount = 0;
+  for (const url of urls) {
+    const docFormData = new FormData();
+    docFormData.set("knowledge_base_id", knowledgeBaseId);
+    docFormData.set("url", url);
+    const docResult = await createUrlDocumentAction({}, docFormData);
+    if (docResult.error) errors.push(`${url}: ${docResult.error}`);
+    else addedCount += 1;
+  }
+
+  revalidatePath(`/agents/${agentId}`);
+
+  if (addedCount === 0) return { error: errors[0] ?? "Failed to add any pages." };
+  return {
+    message:
+      errors.length > 0
+        ? `Added ${addedCount} page(s) to the knowledge base; ${errors.length} failed.`
+        : `Added ${addedCount} page(s) to the knowledge base.`,
+    addedCount,
+  };
 }
 
 export type { AgentRow };

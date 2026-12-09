@@ -26,7 +26,7 @@ function requireAdmin(role: string) {
  */
 async function upsertWorkspaceCredential(
   workspaceId: string,
-  provider: "twilio" | "openai" | "google" | "smtp" | "webhook",
+  provider: "twilio" | "openai" | "google" | "smtp" | "webhook" | "shopify",
   keyName: string,
   plaintext: string
 ) {
@@ -107,9 +107,71 @@ export async function saveOpenAiCredentialAction(
   return { message: "OpenAI key saved for this workspace." };
 }
 
+function normalizeShopDomain(input: string): string {
+  let v = input.trim().toLowerCase();
+  v = v.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (v && !v.includes(".")) v = `${v}.myshopify.com`;
+  return v;
+}
+
+/**
+ * Saves the workspace's Shopify store connection. Unlike Twilio/OpenAI,
+ * there's no platform-level fallback for this one - a store is inherently
+ * workspace-specific - so it's a straight save, validated live against
+ * Shopify's own shop.json before anything is stored (same reasoning as
+ * catching the ElevenLabs permission issue early rather than only at call
+ * time).
+ */
+export async function saveShopifyCredentialsAction(
+  _prevState: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const { workspace, role } = await requireCurrentWorkspace();
+  const adminError = requireAdmin(role);
+  if (adminError) return { error: adminError };
+
+  const shopDomain = normalizeShopDomain(String(formData.get("shop_domain") ?? ""));
+  const accessToken = String(formData.get("access_token") ?? "").trim();
+
+  if (!shopDomain) return { error: "Shop domain is required, e.g. your-store.myshopify.com." };
+  if (!accessToken) return { error: "Admin API access token is required." };
+
+  let shopName: string | null = null;
+  try {
+    const res = await fetch(`https://${shopDomain}/admin/api/2024-10/shop.json`, {
+      headers: { "X-Shopify-Access-Token": accessToken },
+    });
+    if (!res.ok) {
+      return {
+        error:
+          res.status === 401 || res.status === 403
+            ? "That access token was rejected by Shopify. Check it was generated for this exact store."
+            : `Shopify returned an error (${res.status}). Double check the shop domain.`,
+      };
+    }
+    const data = (await res.json()) as { shop?: { name?: string } };
+    shopName = data.shop?.name ?? null;
+  } catch (err) {
+    return { error: err instanceof Error ? `Couldn't reach Shopify: ${err.message}` : "Couldn't reach Shopify." };
+  }
+
+  const [domainResult, tokenResult] = await Promise.all([
+    upsertWorkspaceCredential(workspace.id, "shopify", "shop_domain", shopDomain),
+    upsertWorkspaceCredential(workspace.id, "shopify", "access_token", accessToken),
+  ]);
+
+  if (domainResult.error || tokenResult.error) {
+    return { error: domainResult.error?.message ?? tokenResult.error?.message };
+  }
+
+  revalidatePath("/integrations");
+  revalidatePath("/agents");
+  return { message: shopName ? `Connected to ${shopName}.` : "Shopify store connected." };
+}
+
 /** Deletes any workspace-scope override(s) for a provider, falling back to the platform/env default. */
 export async function clearWorkspaceCredentialAction(
-  provider: "twilio" | "openai"
+  provider: "twilio" | "openai" | "shopify"
 ): Promise<ActionState> {
   const { workspace, role } = await requireCurrentWorkspace();
   const adminError = requireAdmin(role);

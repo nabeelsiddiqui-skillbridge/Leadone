@@ -51,11 +51,15 @@ export async function searchWorkspaceNumbersAction(areaCode: string): Promise<Se
   }
 }
 
+export interface PurchaseNumberResult extends ActionState {
+  phoneNumberId?: string;
+}
+
 /** Self-service purchase on the workspace's own Twilio account, auto-assigned to this workspace. */
 export async function purchaseWorkspaceNumberAction(
   phoneNumber: string,
   friendlyName: string
-): Promise<ActionState> {
+): Promise<PurchaseNumberResult> {
   const { workspace, role } = await requireCurrentWorkspace();
   const adminError = requireAdmin(role);
   if (adminError) return { error: adminError };
@@ -74,24 +78,86 @@ export async function purchaseWorkspaceNumberAction(
     .select("id", { count: "exact", head: true })
     .eq("workspace_id", workspace.id);
 
-  const { error: insertError } = await supabase.from("phone_numbers").insert({
-    workspace_id: workspace.id,
-    phone_number: purchased.phoneNumber,
-    friendly_name: friendlyName || null,
-    twilio_sid: purchased.sid,
-    country: "US",
-    status: "active",
-    is_default: (count ?? 0) === 0,
-  });
+  const { data: inserted, error: insertError } = await supabase
+    .from("phone_numbers")
+    .insert({
+      workspace_id: workspace.id,
+      phone_number: purchased.phoneNumber,
+      friendly_name: friendlyName || null,
+      twilio_sid: purchased.sid,
+      country: "US",
+      status: "active",
+      is_default: (count ?? 0) === 0,
+    })
+    .select("id")
+    .single();
 
-  if (insertError) {
+  if (insertError || !inserted) {
     return {
-      error: `Number ${purchased.phoneNumber} was purchased on Twilio (SID ${purchased.sid}) but could not be saved: ${insertError.message}. Contact support rather than buying it again.`,
+      error: `Number ${purchased.phoneNumber} was purchased on Twilio (SID ${purchased.sid}) but could not be saved: ${insertError?.message}. Contact support rather than buying it again.`,
     };
   }
 
   revalidatePath("/phone-numbers");
-  return { message: `Purchased ${purchased.phoneNumber}.` };
+  return { message: `Purchased ${purchased.phoneNumber}.`, phoneNumberId: inserted.id };
+}
+
+export interface WorkspacePhoneNumberOption {
+  id: string;
+  phoneNumber: string;
+  friendlyName: string | null;
+  agentId: string | null;
+  agentName: string | null;
+  status: string;
+}
+
+/** Numbers on this workspace, with whichever agent (if any) already answers them - used by the quick-setup wizard's phone number step. */
+export async function listWorkspacePhoneNumbersAction(): Promise<{ numbers: WorkspacePhoneNumberOption[] }> {
+  const { workspace } = await requireCurrentWorkspace();
+  const supabase = await createClient();
+
+  const { data } = await supabase
+    .from("phone_numbers")
+    .select("id, phone_number, friendly_name, agent_id, status")
+    .eq("workspace_id", workspace.id)
+    .order("created_at", { ascending: false });
+
+  const agentIds = Array.from(new Set((data ?? []).map((n) => n.agent_id).filter((id): id is string => Boolean(id))));
+  const agentNames = new Map<string, string>();
+  if (agentIds.length > 0) {
+    const { data: agents } = await supabase.from("agents").select("id, name").in("id", agentIds);
+    for (const a of agents ?? []) agentNames.set(a.id, a.name);
+  }
+
+  return {
+    numbers: (data ?? []).map((n) => ({
+      id: n.id,
+      phoneNumber: n.phone_number,
+      friendlyName: n.friendly_name,
+      agentId: n.agent_id,
+      agentName: n.agent_id ? agentNames.get(n.agent_id) ?? null : null,
+      status: n.status,
+    })),
+  };
+}
+
+/** Buys a number on the workspace's own Twilio account and immediately points it at the given agent - the quick-setup wizard's "buy a new number" path. */
+export async function purchaseAndAssignNumberAction(
+  phoneNumber: string,
+  friendlyName: string,
+  agentId: string
+): Promise<ActionState> {
+  const purchaseResult = await purchaseWorkspaceNumberAction(phoneNumber, friendlyName);
+  if (purchaseResult.error || !purchaseResult.phoneNumberId) {
+    return { error: purchaseResult.error ?? "Failed to purchase number." };
+  }
+
+  const assignResult = await setInboundAgentAction(purchaseResult.phoneNumberId, agentId);
+  if (assignResult.error) {
+    return { error: `Purchased ${phoneNumber}, but couldn't assign it to the agent: ${assignResult.error}` };
+  }
+
+  return { message: `Purchased ${phoneNumber} and assigned it to your agent.` };
 }
 
 export async function addPhoneNumberAction(

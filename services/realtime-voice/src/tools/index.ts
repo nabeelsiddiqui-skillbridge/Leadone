@@ -9,6 +9,7 @@ import { checkAvailability, bookAppointment, rescheduleAppointment, cancelAppoin
 import { searchKnowledgeBase } from "./knowledgeBase.js";
 import { endCall, transferCall } from "./callControl.js";
 import { sendSms, sendEmail } from "./messaging.js";
+import { checkOrderStatus } from "./orders.js";
 
 export { TOOL_DEFINITIONS };
 
@@ -30,6 +31,7 @@ const REGISTRY: Record<ToolName, ToolHandler> = {
   end_call: endCall,
   get_contact_information: getContactInformation,
   search_knowledge_base: searchKnowledgeBase,
+  check_order_status: checkOrderStatus,
 };
 
 /**

@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ActivateTemplateDialog } from "@/components/agents/activate-template-dialog";
+import { QuickSetupDialog } from "@/components/agents/quick-setup-dialog";
 import { getAgentTemplate } from "@/lib/agent-templates";
 
 export function TemplateCard({ templateSlug }: { templateSlug: string }) {
@@ -46,7 +46,7 @@ export function TemplateCard({ templateSlug }: { templateSlug: string }) {
         </Button>
       </Card>
 
-      <ActivateTemplateDialog templateSlug={templateSlug} open={open} onOpenChange={setOpen} />
+      <QuickSetupDialog templateSlug={templateSlug} open={open} onOpenChange={setOpen} />
     </>
   );
 }
