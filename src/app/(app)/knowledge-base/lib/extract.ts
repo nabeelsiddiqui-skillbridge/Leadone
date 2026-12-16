@@ -1,7 +1,6 @@
 import "server-only";
 
 import * as cheerio from "cheerio";
-import { PDFParse } from "pdf-parse";
 import mammoth from "mammoth";
 
 const URL_FETCH_TIMEOUT_MS = 20_000;
@@ -15,6 +14,15 @@ export async function extractTextFromBuffer(
   const ext = filename.toLowerCase().split(".").pop() ?? "";
 
   if (ext === "pdf" || mimeType === "application/pdf") {
+    // Imported dynamically, not at module scope: pdf-parse pulls in
+    // pdfjs-dist, which references the browser-only DOMMatrix global at
+    // import time in this server runtime. A static top-level import put
+    // that reference in every page's server bundle that merely imports
+    // this file transitively (e.g. agents/templates, via
+    // agents/actions.ts's import of the knowledge-base actions) - crashing
+    // pages that never actually parse a PDF. Deferring the import to here
+    // means that code only runs when a PDF is actually being extracted.
+    const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: buffer });
     try {
       const result = await parser.getText();
