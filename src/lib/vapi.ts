@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { resolveCredential, resolveTwilioCredentials } from "@/lib/credentials";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { encryptSecret } from "@/lib/crypto";
+import { VAPI_TOOL_DEFINITIONS } from "@/lib/vapi-tools";
 import type { Database } from "@/lib/supabase/database.types";
 
 type AgentRow = Database["public"]["Tables"]["agents"]["Row"];
@@ -98,7 +99,16 @@ function buildSystemPrompt(agent: AgentRow): string {
       : null,
     agent.objection_handling ? `If the caller objects or pushes back:\n${agent.objection_handling}` : null,
     agent.closing_instructions ? `How to close the call:\n${agent.closing_instructions}` : null,
+    agent.appointment_booking_enabled
+      ? "You can book appointments. Call check_availability first - its result will tell you whether there's a real calendar to check or whether you should just offer a time the caller wants. Only confirm a booking after book_appointment succeeds."
+      : "You cannot book appointments on this call. If the caller wants to schedule something, offer to have someone follow up and use schedule_callback or save_note.",
+    agent.call_transfer_enabled
+      ? "If the caller asks for a human, or the conversation needs one, use the transferCall tool."
+      : null,
     agent.end_call_rules ? `When to end the call:\n${agent.end_call_rules}` : null,
+    "Use the search_knowledge_base tool when the caller asks something factual about the business (pricing, services, policies) that you're not certain about from these instructions alone.",
+    "Use the check_order_status tool whenever the caller asks about an order, a shipment, or a delivery - its result will tell you if no store is connected, in which case offer to have someone follow up instead of guessing.",
+    "If the caller asks to not be called again, stop calling, or says they're not interested in ever being contacted, acknowledge them politely and call the mark_do_not_call tool - do not argue or keep pitching.",
     "Speak naturally and keep replies short - one or two sentences at a time. Never invent facts, prices, or policies you weren't given.",
   ];
 
@@ -118,12 +128,26 @@ export async function syncVapiAssistant(agent: AgentRow): Promise<{ assistantId:
 
   const secret = await ensureVapiWebhookSecret();
 
+  // Custom function tools (resolved back through this app's webhook - see
+  // src/lib/vapi-tools.ts) plus, when enabled, Vapi's own native
+  // transferCall tool - used instead of a custom function because Vapi (not
+  // this app's Twilio account) owns the live call once a number is
+  // imported, so only Vapi itself can actually transfer it.
+  const tools: unknown[] = [...VAPI_TOOL_DEFINITIONS];
+  if (agent.call_transfer_enabled && agent.transfer_phone_number) {
+    tools.push({
+      type: "transferCall",
+      destinations: [{ type: "number", number: agent.transfer_phone_number, message: "Transferring you now." }],
+    });
+  }
+
   const body = {
     name: agent.name,
     firstMessage: agent.opening_greeting || undefined,
     model: {
       ...DEFAULT_MODEL,
       messages: [{ role: "system", content: buildSystemPrompt(agent) }],
+      tools,
     },
     voice: DEFAULT_VOICE,
     server: { url: vapiWebhookUrl(), secret },

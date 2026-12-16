@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { resolveCredential } from "@/lib/credentials";
+import { executeVapiTool } from "@/lib/vapi-tools";
 import type { CallStatus } from "@/lib/supabase/database.types";
 
 export const runtime = "nodejs";
@@ -22,6 +23,17 @@ interface VapiTranscriptMessage {
   message?: string;
 }
 
+interface VapiFunctionCall {
+  name: string;
+  arguments?: unknown;
+}
+
+interface VapiToolCall {
+  id: string;
+  type?: string;
+  function?: VapiFunctionCall;
+}
+
 interface VapiMessage {
   type: string;
   call?: VapiCall;
@@ -35,6 +47,7 @@ interface VapiMessage {
   durationSeconds?: number;
   durationMs?: number;
   analysis?: { summary?: string };
+  toolCallList?: VapiToolCall[];
 }
 
 interface VapiWebhookBody {
@@ -44,6 +57,9 @@ interface VapiWebhookBody {
 interface CallRowRef {
   id: string;
   workspace_id: string;
+  agent_id: string | null;
+  contact_id: string | null;
+  campaign_id: string | null;
 }
 
 function mapVapiStatus(status: string | undefined): CallStatus | null {
@@ -77,11 +93,19 @@ async function resolveCallRow(
 ): Promise<CallRowRef | null> {
   const metaCallId = call.metadata?.call_id;
   if (typeof metaCallId === "string") {
-    const { data } = await db.from("calls").select("id, workspace_id").eq("id", metaCallId).maybeSingle();
+    const { data } = await db
+      .from("calls")
+      .select("id, workspace_id, agent_id, contact_id, campaign_id")
+      .eq("id", metaCallId)
+      .maybeSingle();
     if (data) return data;
   }
 
-  const { data: existing } = await db.from("calls").select("id, workspace_id").eq("vapi_call_id", call.id).maybeSingle();
+  const { data: existing } = await db
+    .from("calls")
+    .select("id, workspace_id, agent_id, contact_id, campaign_id")
+    .eq("vapi_call_id", call.id)
+    .maybeSingle();
   if (existing) return existing;
 
   if (!call.phoneNumberId) return null;
@@ -122,7 +146,7 @@ async function resolveCallRow(
       direction: "inbound",
       status: "ringing",
     })
-    .select("id, workspace_id")
+    .select("id, workspace_id, agent_id, contact_id, campaign_id")
     .single();
 
   return newCall ?? null;
@@ -205,6 +229,40 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ ok: true });
+  }
+
+  if (message.type === "tool-calls") {
+    const toolCallList = message.toolCallList ?? [];
+    const results = await Promise.all(
+      toolCallList.map(async (toolCall) => {
+        const name = toolCall.function?.name ?? "";
+        let args: unknown = toolCall.function?.arguments ?? {};
+        if (typeof args === "string") {
+          try {
+            args = JSON.parse(args);
+          } catch {
+            args = {};
+          }
+        }
+
+        const result = await executeVapiTool(
+          {
+            db,
+            callId: call.id,
+            workspaceId: call.workspace_id,
+            agentId: call.agent_id,
+            contactId: call.contact_id,
+            campaignId: call.campaign_id,
+          },
+          name,
+          args
+        );
+
+        return { toolCallId: toolCall.id, result: JSON.stringify(result) };
+      })
+    );
+
+    return NextResponse.json({ results });
   }
 
   return NextResponse.json({ ok: true, ignored: message.type });
