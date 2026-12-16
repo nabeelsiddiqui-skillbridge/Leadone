@@ -21,7 +21,9 @@ export interface SearchNumbersResult extends ActionState {
 }
 
 function normalizePhone(raw: string) {
-  return raw.trim();
+  const trimmed = raw.trim();
+  const stripped = trimmed.replace(/[\s()-]/g, "");
+  return /^\+?[1-9]\d{6,14}$/.test(stripped) ? stripped : trimmed;
 }
 
 function requireAdmin(role: string) {
